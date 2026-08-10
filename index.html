@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Field Monitor - IP Webcam Viewer</title>
+<meta name="theme-color" content="#0B0E14">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0B0E14;
+    --panel:#12161F;
+    --panel-2:#171C27;
+    --line:#232935;
+    --text:#E6E9EF;
+    --muted:#8A94A6;
+    --amber:#FFB020;
+    --cyan:#4FD1C5;
+    --red:#FF5C5C;
+    --radius:10px;
+    --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --sans: 'Inter', -apple-system, system-ui, sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1200px 600px at 50% -10%, #151b28 0%, var(--bg) 60%);
+    color:var(--text);
+    font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+  }
+  ::selection{ background:var(--amber); color:#1a1200; }
+
+  /* ---------- Top bar ---------- */
+  header{
+    display:flex;
+    align-items:center;
+    gap:14px;
+    padding:14px 18px;
+    border-bottom:1px solid var(--line);
+    background:rgba(18,22,31,0.6);
+    backdrop-filter:blur(6px);
+    flex-wrap:wrap;
+  }
+  .wordmark{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-family:var(--mono);
+    font-size:13px;
+    letter-spacing:0.14em;
+    color:var(--muted);
+    text-transform:uppercase;
+    white-space:nowrap;
+  }
+  .wordmark b{ color:var(--text); font-weight:600; }
+  .dot{
+    width:8px;height:8px;border-radius:50%;
+    background:var(--muted);
+    flex-shrink:0;
+  }
+  .dot.live{ background:var(--red); box-shadow:0 0 0 0 rgba(255,92,92,0.6); animation:pulse 1.8s infinite; }
+  .dot.connecting{ background:var(--amber); animation:pulse-amber 1s infinite; }
+  @keyframes pulse{
+    0%{ box-shadow:0 0 0 0 rgba(255,92,92,0.55); }
+    70%{ box-shadow:0 0 0 8px rgba(255,92,92,0); }
+    100%{ box-shadow:0 0 0 0 rgba(255,92,92,0); }
+  }
+  @keyframes pulse-amber{
+    0%,100%{ opacity:1; } 50%{ opacity:0.35; }
+  }
+  @media (prefers-reduced-motion: reduce){
+    .dot.live, .dot.connecting{ animation:none; }
+  }
+
+  .conn-form{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin-left:auto;
+    flex-wrap:wrap;
+  }
+  .field{
+    display:flex;align-items:center;gap:6px;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:6px 10px;
+  }
+  .field label{ font-family:var(--mono); font-size:11px; color:var(--muted); }
+  .field input{
+    background:transparent;
+    border:none;
+    outline:none;
+    color:var(--text);
+    font-family:var(--mono);
+    font-size:13px;
+    width:130px;
+  }
+  .field input.port{ width:52px; }
+  .field input::placeholder{ color:#4b5265; }
+
+  button{
+    font-family:var(--sans);
+    font-weight:600;
+    font-size:13px;
+    border-radius:8px;
+    border:1px solid var(--line);
+    background:var(--panel);
+    color:var(--text);
+    padding:8px 14px;
+    cursor:pointer;
+    transition:border-color .15s ease, transform .05s ease, background .15s ease;
+  }
+  button:hover{ border-color:#3a4254; background:var(--panel-2); }
+  button:active{ transform:scale(0.97); }
+  button:focus-visible, input:focus-visible, .icon-btn:focus-visible{
+    outline:2px solid var(--cyan); outline-offset:2px;
+  }
+  button.primary{ background:var(--amber); border-color:var(--amber); color:#1a1200; }
+  button.primary:hover{ background:#ffc450; }
+  button:disabled{ opacity:0.45; cursor:not-allowed; }
+
+  .status-pill{
+    display:flex;align-items:center;gap:8px;
+    font-family:var(--mono);
+    font-size:12px;
+    color:var(--muted);
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:999px;
+    padding:6px 12px;
+  }
+
+  /* ---------- Mixed content banner ---------- */
+  .banner{
+    display:none;
+    gap:10px;
+    align-items:flex-start;
+    background:#241a0c;
+    border-bottom:1px solid #4a3410;
+    color:#ffd48a;
+    padding:10px 18px;
+    font-size:13px;
+    line-height:1.5;
+  }
+  .banner.show{ display:flex; }
+  .banner b{ color:var(--amber); }
+  .banner button{
+    margin-left:auto;
+    background:transparent;
+    border:1px solid #4a3410;
+    color:#ffd48a;
+    padding:4px 10px;
+    font-size:12px;
+    flex-shrink:0;
+  }
+
+  /* ---------- Main stage ---------- */
+  main{
+    flex:1;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:24px;
+  }
+  .viewfinder{
+    position:relative;
+    width:100%;
+    max-width:960px;
+    aspect-ratio:16/9;
+    background:#05070a;
+    border-radius:var(--radius);
+    overflow:hidden;
+    border:1px solid var(--line);
+    box-shadow:0 30px 60px -20px rgba(0,0,0,0.6);
+  }
+  .corner{ position:absolute; width:22px; height:22px; border-color:var(--amber); opacity:0.85; z-index:3; pointer-events:none; }
+  .corner.tl{ top:10px; left:10px; border-top:2px solid var(--amber); border-left:2px solid var(--amber); }
+  .corner.tr{ top:10px; right:10px; border-top:2px solid var(--amber); border-right:2px solid var(--amber); }
+  .corner.bl{ bottom:10px; left:10px; border-bottom:2px solid var(--amber); border-left:2px solid var(--amber); }
+  .corner.br{ bottom:10px; right:10px; border-bottom:2px solid var(--amber); border-right:2px solid var(--amber); }
+
+  .stream-wrap{
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden;
+    cursor:grab;
+  }
+  .stream-wrap.zoomed{ cursor:grab; }
+  .stream-wrap.dragging{ cursor:grabbing; }
+  #stream{
+    max-width:100%; max-height:100%;
+    user-select:none;
+    -webkit-user-drag:none;
+    transform-origin:center center;
+    transition:transform .04s linear;
+    display:none;
+  }
+  #stream.visible{ display:block; }
+
+  .placeholder{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px;
+    color:var(--muted);
+    font-family:var(--mono);
+    font-size:13px;
+    text-align:center;
+    padding:20px;
+  }
+  .placeholder .big{ font-size:15px; color:var(--text); font-family:var(--sans); font-weight:600; }
+
+  .scanline{
+    position:absolute; left:0; right:0; height:40%;
+    background:linear-gradient(to bottom, rgba(255,176,32,0) 0%, rgba(255,176,32,0.08) 50%, rgba(255,176,32,0) 100%);
+    animation:sweep 2.2s linear infinite;
+    pointer-events:none;
+    z-index:2;
+  }
+  @keyframes sweep{
+    0%{ top:-40%; }
+    100%{ top:100%; }
+  }
+  @media (prefers-reduced-motion: reduce){ .scanline{ animation:none; display:none; } }
+
+  .telemetry{
+    position:absolute; top:12px; left:50%; transform:translateX(-50%);
+    font-family:var(--mono); font-size:11px; letter-spacing:0.08em;
+    color:var(--amber);
+    background:rgba(5,7,10,0.55);
+    border:1px solid rgba(255,176,32,0.35);
+    border-radius:999px;
+    padding:4px 12px;
+    z-index:3;
+    text-transform:uppercase;
+    display:none;
+  }
+  .telemetry.show{ display:block; }
+
+  /* ---------- Control dock ---------- */
+  .dock{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex-wrap:wrap;
+    justify-content:center;
+    padding:16px 18px 22px;
+  }
+  .group{
+    display:flex; align-items:center; gap:8px;
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:6px 8px;
+  }
+  .icon-btn{
+    width:34px; height:34px;
+    display:flex; align-items:center; justify-content:center;
+    border-radius:8px;
+    border:1px solid var(--line);
+    background:var(--panel-2);
+    color:var(--text);
+    cursor:pointer;
+    font-family:var(--mono);
+    font-size:16px;
+    line-height:1;
+  }
+  .icon-btn:hover{ border-color:#3a4254; }
+  .icon-btn.active{ border-color:var(--cyan); color:var(--cyan); }
+  .zoom-readout{
+    font-family:var(--mono); font-size:12px; color:var(--muted);
+    min-width:44px; text-align:center;
+  }
+  .divider{ width:1px; align-self:stretch; background:var(--line); margin:0 2px; }
+
+  footer{
+    text-align:center;
+    font-family:var(--mono);
+    font-size:11px;
+    color:#4b5265;
+    padding:0 18px 18px;
+  }
+
+  @media (max-width:640px){
+    header{ flex-direction:column; align-items:stretch; }
+    .conn-form{ margin-left:0; justify-content:stretch; }
+    .field{ flex:1; }
+    .field input{ width:100%; }
+  }
+</style>
+</head>
+<body>
+
+<div class="banner" id="mixedContentBanner">
+  <span>⚠</span>
+  <span><b>Blocked content likely.</b> This page is loaded over HTTPS, but the camera stream is plain HTTP. Your browser may block it silently. Click the padlock/site-info icon in the address bar → Site settings → allow <b>Insecure content</b> for this site, then reload.</span>
+  <button onclick="document.getElementById('mixedContentBanner').classList.remove('show')">Dismiss</button>
+</div>
+
+<header>
+  <div class="wordmark"><span class="dot" id="headerDot"></span><b>FIELD MONITOR</b> · ip webcam viewer</div>
+
+  <div class="conn-form">
+    <div class="field">
+      <label for="ipInput">IP</label>
+      <input id="ipInput" type="text" inputmode="decimal" placeholder="192.168.1.42" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="portInput">PORT</label>
+      <input id="portInput" class="port" type="text" inputmode="numeric" value="8080" autocomplete="off">
+    </div>
+    <button class="primary" id="connectBtn">Connect</button>
+    <button id="scanBtn">Scan LAN</button>
+    <div class="status-pill" id="statusPill">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Not connected</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="viewfinder" id="viewfinder">
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+
+    <div class="telemetry" id="telemetry">● LIVE</div>
+
+    <div class="scanline" id="scanline" style="display:none;"></div>
+
+    <div class="stream-wrap" id="streamWrap">
+      <img id="stream" alt="Live camera stream" draggable="false">
+    </div>
+
+    <div class="placeholder" id="placeholder">
+      <div class="big">No signal</div>
+      <div>Enter the phone's IP address (shown at the bottom of the<br>IP Webcam app after tapping "Start server") and connect.</div>
+    </div>
+  </div>
+</main>
+
+<div class="dock">
+  <div class="group">
+    <button class="icon-btn" id="zoomOut" title="Zoom out">−</button>
+    <span class="zoom-readout" id="zoomReadout">100%</span>
+    <button class="icon-btn" id="zoomIn" title="Zoom in">+</button>
+    <button class="icon-btn" id="zoomReset" title="Reset zoom">⟲</button>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="group">
+    <button class="icon-btn" id="micBtn" title="Toggle microphone audio">🎙</button>
+    <button class="icon-btn" id="snapshotBtn" title="Save snapshot">⎙</button>
+    <button class="icon-btn" id="fullscreenBtn" title="Fullscreen">⛶</button>
+  </div>
+</div>
+
+<footer>Runs entirely in this browser tab - the video stream goes straight from your phone to this device over the local network. Nothing is uploaded or relayed.</footer>
+
+<audio id="micAudio" preload="none" muted></audio>
+
+<script>
+(function(){
+  const $ = (id) => document.getElementById(id);
+
+  const ipInput = $('ipInput');
+  const portInput = $('portInput');
+  const connectBtn = $('connectBtn');
+  const scanBtn = $('scanBtn');
+  const statusDot = $('statusDot');
+  const statusText = $('statusText');
+  const headerDot = $('headerDot');
+  const stream = $('stream');
+  const streamWrap = $('streamWrap');
+  const placeholder = $('placeholder');
+  const scanline = $('scanline');
+  const telemetry = $('telemetry');
+  const viewfinder = $('viewfinder');
+  const micBtn = $('micBtn');
+  const micAudio = $('micAudio');
+  const snapshotBtn = $('snapshotBtn');
+  const fullscreenBtn = $('fullscreenBtn');
+  const zoomIn = $('zoomIn');
+  const zoomOut = $('zoomOut');
+  const zoomReset = $('zoomReset');
+  const zoomReadout = $('zoomReadout');
+  const banner = $('mixedContentBanner');
+
+  const STORAGE_KEY = 'fieldmonitor.camera';
+
+  // ---------- Mixed content warning ----------
+  if (location.protocol === 'https:') {
+    banner.classList.add('show');
+  }
+
+  // ---------- Load saved connection ----------
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (saved) {
+      ipInput.value = saved.ip || '';
+      portInput.value = saved.port || '8080';
+    }
+  } catch (e) {}
+
+  function setStatus(state, label) {
+    // state: 'idle' | 'connecting' | 'live' | 'error'
+    statusDot.className = 'dot';
+    headerDot.className = 'dot';
+    scanline.style.display = 'none';
+    telemetry.classList.remove('show');
+    if (state === 'connecting') {
+      statusDot.classList.add('connecting');
+      headerDot.classList.add('connecting');
+      scanline.style.display = 'block';
+    } else if (state === 'live') {
+      statusDot.classList.add('live');
+      headerDot.classList.add('live');
+      telemetry.classList.add('show');
+    }
+    statusText.textContent = label;
+  }
+
+  function baseUrl() {
+    const ip = ipInput.value.trim();
+    const port = (portInput.value.trim() || '8080');
+    return ip ? `http://${ip}:${port}` : null;
+  }
+
+  let retryTimer = null;
+
+  function connect() {
+    const url = baseUrl();
+    if (!url) { setStatus('error', 'Enter an IP first'); return; }
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      ip: ipInput.value.trim(), port: portInput.value.trim() || '8080'
+    }));
+
+    clearTimeout(retryTimer);
+    setStatus('connecting', 'Connecting…');
+    placeholder.style.display = 'none';
+
+    // Cache-bust so the <img> tag actually re-issues the MJPEG request
+    stream.src = url + '/video?_=' + Date.now();
+    micAudio.src = url + '/audio.wav';
+  }
+
+  stream.addEventListener('load', () => {
+    stream.classList.add('visible');
+    placeholder.style.display = 'none';
+    setStatus('live', ipInput.value.trim() + ':' + (portInput.value.trim() || '8080'));
+  });
+
+  stream.addEventListener('error', () => {
+    stream.classList.remove('visible');
+    placeholder.style.display = 'flex';
+    setStatus('error', 'No response - retrying…');
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(connect, 3000);
+  });
+
+  connectBtn.addEventListener('click', connect);
+  ipInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); });
+  portInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); });
+
+  // ---------- Best-effort LAN scan ----------
+  // Browsers can't enumerate the local subnet directly, so this probes
+  // the last octet of whatever subnet you're currently on (edit the base
+  // if your router uses a different range) looking for a live camera.
+  scanBtn.addEventListener('click', async () => {
+    const guessBase = (ipInput.value.trim().split('.').slice(0, 3).join('.')) || '192.168.1';
+    scanBtn.disabled = true;
+    const originalLabel = scanBtn.textContent;
+    let found = null;
+    const CONCURRENCY = 24;
+    const candidates = Array.from({ length: 254 }, (_, i) => `${guessBase}.${i + 1}`);
+
+    for (let i = 0; i < candidates.length && !found; i += CONCURRENCY) {
+      const batch = candidates.slice(i, i + CONCURRENCY);
+      scanBtn.textContent = `Scanning ${i}/254…`;
+      const results = await Promise.all(batch.map(probe));
+      const hit = results.find(r => r);
+      if (hit) found = hit;
+    }
+
+    scanBtn.disabled = false;
+    scanBtn.textContent = originalLabel;
+
+    if (found) {
+      ipInput.value = found;
+      setStatus('idle', `Found camera at ${found}`);
+      connect();
+    } else {
+      setStatus('error', `No camera found on ${guessBase}.x`);
+    }
+
+    function probe(ip) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        const timer = setTimeout(() => { img.src = ''; resolve(null); }, 900);
+        img.onload = () => { clearTimeout(timer); resolve(ip); };
+        img.onerror = () => { clearTimeout(timer); resolve(null); };
+        img.src = `http://${ip}:${portInput.value.trim() || '8080'}/shot.jpg?_=${Date.now()}`;
+      });
+    }
+  });
+
+  // ---------- Zoom (digital, client-side) ----------
+  let scale = 1, panX = 0, panY = 0;
+  const MIN_SCALE = 1, MAX_SCALE = 4;
+
+  function applyTransform() {
+    stream.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+    zoomReadout.textContent = Math.round(scale * 100) + '%';
+    streamWrap.classList.toggle('zoomed', scale > 1);
+    if (scale === 1) { panX = 0; panY = 0; }
+  }
+
+  zoomIn.addEventListener('click', () => { scale = Math.min(MAX_SCALE, +(scale + 0.25).toFixed(2)); applyTransform(); });
+  zoomOut.addEventListener('click', () => { scale = Math.max(MIN_SCALE, +(scale - 0.25).toFixed(2)); applyTransform(); });
+  zoomReset.addEventListener('click', () => { scale = 1; panX = 0; panY = 0; applyTransform(); });
+
+  viewfinder.addEventListener('wheel', (e) => {
+    if (!stream.classList.contains('visible')) return;
+    e.preventDefault();
+    scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, +(scale - e.deltaY * 0.0015).toFixed(2)));
+    applyTransform();
+  }, { passive: false });
+
+  // Drag to pan when zoomed
+  let dragging = false, lastX = 0, lastY = 0;
+  streamWrap.addEventListener('pointerdown', (e) => {
+    if (scale <= 1) return;
+    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    streamWrap.classList.add('dragging');
+    streamWrap.setPointerCapture(e.pointerId);
+  });
+  streamWrap.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    panX += e.clientX - lastX; panY += e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    applyTransform();
+  });
+  ['pointerup', 'pointercancel'].forEach(evt =>
+    streamWrap.addEventListener(evt, () => { dragging = false; streamWrap.classList.remove('dragging'); })
+  );
+
+  // ---------- Mic toggle (client-side audio only) ----------
+  let micOn = false;
+  micBtn.addEventListener('click', () => {
+    micOn = !micOn;
+    micBtn.classList.toggle('active', micOn);
+    micAudio.muted = !micOn;
+    if (micOn) {
+      micAudio.src = (baseUrl() || '') + '/audio.wav?_=' + Date.now();
+      micAudio.play().catch(() => {});
+    } else {
+      micAudio.pause();
+    }
+  });
+
+  // ---------- Snapshot ----------
+  snapshotBtn.addEventListener('click', () => {
+    const url = baseUrl();
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url + '/shot.jpg?_=' + Date.now();
+    a.download = 'snapshot-' + Date.now() + '.jpg';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+
+  // ---------- Fullscreen ----------
+  fullscreenBtn.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      viewfinder.requestFullscreen?.();
+    } else {
+      document.exitFullscreen?.();
+    }
+  });
+
+  // Auto-connect if we have a saved IP
+  if (ipInput.value.trim()) connect();
+})();
+</script>
+</body>
+</html>
